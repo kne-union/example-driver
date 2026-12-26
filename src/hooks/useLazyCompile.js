@@ -3,6 +3,8 @@ import {transform as _transform} from '@babel/standalone';
 import {useDebouncedCallback} from 'use-debounce';
 
 const COMPILE_PRESETS = ['es2015', 'react'];
+// async 降级为 generator + Promise，命中运行时注入的 SafePromise（原生 async 拒绝原始值无栈无法归属）
+const COMPILE_PLUGINS = ['transform-async-to-generator'];
 const COMPILE_CACHE_LIMIT = 200;
 const compileCache = new Map();
 
@@ -23,7 +25,7 @@ const hashString = (str) => {
 };
 
 const getCacheKey = (code) => {
-    const meta = 'presets=' + COMPILE_PRESETS.join(',') + '|babel=standalone';
+    const meta = 'presets=' + COMPILE_PRESETS.join(',') + '|plugins=' + COMPILE_PLUGINS.join(',') + '|babel=standalone';
     return hashString(meta + '\u0000' + code) + ':' + code.length;
 };
 
@@ -48,7 +50,7 @@ const compileSync = (codeToCompile) => {
     const key = getCacheKey(codeToCompile);
     const cached = cacheGet(key);
     if (cached) return cached;
-    const transformCode = _transform(codeToCompile, {presets: COMPILE_PRESETS}).code;
+    const transformCode = _transform(codeToCompile, {presets: COMPILE_PRESETS, plugins: COMPILE_PLUGINS}).code;
     cacheSet(key, transformCode);
     return transformCode;
 };
@@ -80,7 +82,13 @@ const pump = () => {
         }
 
         inflight -= 1;
-        job.listeners.forEach(fn => fn(compiled, err));
+        job.listeners.forEach(fn => {
+            try {
+                fn(compiled, err);
+            } catch (e) {
+                // ignore listener errors to avoid leaking out of scheduler callback
+            }
+        });
         schedulePump();
     };
 

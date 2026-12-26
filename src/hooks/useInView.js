@@ -39,7 +39,13 @@ const getSharedObserver = () => {
             entries.forEach((entry) => {
                 const callbacks = elementCallbacks.get(entry.target);
                 if (!callbacks) return;
-                callbacks.forEach(cb => cb(entry));
+                callbacks.forEach(cb => {
+                    try {
+                        cb(entry);
+                    } catch (e) {
+                        // ignore callback errors to keep host page safe
+                    }
+                });
             });
         }, OBSERVER_OPTIONS);
     }
@@ -93,7 +99,12 @@ const useInView = (ref, options) => {
         if (!container || typeof container.getBoundingClientRect !== 'function') {
             return;
         }
-        const rect = container.getBoundingClientRect();
+        let rect;
+        try {
+            rect = container.getBoundingClientRect();
+        } catch (e) {
+            return;
+        }
         if (!isInPreloadZone(rect)) {
             scheduleUnmount();
         }
@@ -105,7 +116,11 @@ const useInView = (ref, options) => {
         if (!container || typeof container.getBoundingClientRect !== 'function') {
             return;
         }
-        applyVisibility(container.getBoundingClientRect());
+        try {
+            applyVisibility(container.getBoundingClientRect());
+        } catch (e) {
+            // ignore
+        }
     }, [ref, applyVisibility]);
 
     useEffect(() => {
@@ -128,7 +143,11 @@ const useInView = (ref, options) => {
             elementCallbacks.set(container, callbacks);
             observer.observe(container);
             if (containerMount !== undefined) {
-                applyVisibility(container.getBoundingClientRect());
+                try {
+                    applyVisibility(container.getBoundingClientRect());
+                } catch (e) {
+                    // ignore
+                }
             }
         }
         callbacks.add(cb);

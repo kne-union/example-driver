@@ -19,16 +19,24 @@ const useReactRoot = (containerRef, shouldRender, renderJsx, heightRef, options)
         if (h <= 0) {
             return;
         }
-        if (typeof onHeightRecord === 'function') {
-            onHeightRecord(h);
-            return;
+        try {
+            if (typeof onHeightRecord === 'function') {
+                onHeightRecord(h);
+                return;
+            }
+            heightRef.current = h;
+        } catch (e) {
+            // ignore
         }
-        heightRef.current = h;
     }, [heightRef, onHeightRecord]);
 
     const notifyRunnerChange = useCallback((runner) => {
-        if (typeof onRunnerChange === 'function') {
-            onRunnerChange(runner);
+        try {
+            if (typeof onRunnerChange === 'function') {
+                onRunnerChange(runner);
+            }
+        } catch (e) {
+            // ignore
         }
     }, [onRunnerChange]);
 
@@ -68,11 +76,15 @@ const useReactRoot = (containerRef, shouldRender, renderJsx, heightRef, options)
 
     const measureRunnerHeight = useCallback((runner) => {
         if (!runner) return 0;
-        const scrollHeight = runner.scrollHeight;
-        if (scrollHeight > 0) {
-            return scrollHeight;
+        try {
+            const scrollHeight = runner.scrollHeight;
+            if (scrollHeight > 0) {
+                return scrollHeight;
+            }
+            return runner.getBoundingClientRect().height || 0;
+        } catch (e) {
+            return 0;
         }
-        return runner.getBoundingClientRect().height;
     }, []);
 
     const recordHeight = useCallback((runner) => {
@@ -155,11 +167,19 @@ const useReactRoot = (containerRef, shouldRender, renderJsx, heightRef, options)
                 runner = createRunner('example-driver-placeholder');
             }
 
-            recordHeight(runner);
+            try {
+                recordHeight(runner);
+            } catch (e) {
+                // ignore
+            }
             applyPlaceholderHeight(runner);
 
             if (reactRootRef.current) {
-                reactRootRef.current.render(null);
+                try {
+                    reactRootRef.current.render(null);
+                } catch (e) {
+                    // ignore
+                }
             }
             return;
         }
@@ -179,13 +199,21 @@ const useReactRoot = (containerRef, shouldRender, renderJsx, heightRef, options)
         const root = ensureRoot(runner);
 
         mountedRef.current = true;
-        root.render(renderJsx);
+        try {
+            root.render(renderJsx);
+        } catch (e) {
+            // 根渲染同步异常不向宿主页面冒泡（渲染期异常由内部 ErrorBoundary 捕获）
+        }
 
         requestAnimationFrame(() => {
             requestAnimationFrame(() => {
                 if (mountedRef.current && runner) {
-                    recordHeight(runner);
-                    applyRunnerHeightLock(runner);
+                    try {
+                        recordHeight(runner);
+                        applyRunnerHeightLock(runner);
+                    } catch (e) {
+                        // ignore measurement errors
+                    }
                 }
             });
         });

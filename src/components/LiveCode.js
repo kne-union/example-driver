@@ -1,16 +1,18 @@
 import React, {useEffect, useRef, useState, useMemo, useCallback} from 'react';
 import classnames from 'classnames';
 import SimpleBar from 'simplebar-react';
-import ErrorBoundary from '@kne/react-error-boundary';
 import {useIntl} from '@kne/react-intl';
 import {usePopupContainer, RESPONSIVE_BOUNDARY_CLASS, RESPONSIVE_CONTAINER_CLASS, RESPONSIVE_SCROLL_CLASS} from '@kne/responsive-utils';
 import ExampleDriverResponsiveProvider from './ExampleDriverResponsiveProvider';
 import withLocale from '../withLocale';
 import {useInView, useIsMobile, useLazyCompile, useReactRoot, useStableHeight} from '../hooks';
+import {createPreviewMarker, usePreviewErrorTrap} from '../hooks/usePreviewErrorTrap';
+import {normalizeError} from '../utils/normalizeError';
 import DescriptionBar from './DescriptionBar';
 import DeviceSwitcher from './DeviceSwitcher';
 import CodePanel from './CodePanel';
 import ErrorComponent from './ErrorComponent';
+import ErrorBoundary from './ErrorBoundary';
 import normalizeCode from '../utils/normalizeCode';
 import runPreviewCode from '../utils/runPreviewCode';
 import {isDevicePreviewEnabled, getPlatformDevices, getPhoneDevices, isFramedDevice} from '../utils/devicePreview';
@@ -38,9 +40,13 @@ const BUILTIN_PREVIEW_SCOPE = [
 ];
 
 const mergePreviewScope = (scope) => {
-    const items = (scope || []).filter(({
-        component, name
-    }) => !!component && typeof name === 'string' && name);
+    const items = (Array.isArray(scope) ? scope : []).filter((item) => {
+        if (!item || typeof item !== 'object') {
+            return false;
+        }
+        const {component, name} = item;
+        return !!component && typeof name === 'string' && !!name;
+    });
     BUILTIN_PREVIEW_SCOPE.forEach((builtin) => {
         if (!items.some((item) => item.name === builtin.name)) {
             items.push(builtin);
@@ -53,16 +59,14 @@ const PreviewRenderBridge = ({jsx, contextComponent, AntdConfigProvider}) => {
     const getPopupContainer = usePopupContainer();
     const Component = contextComponent || (({children}) => children);
     const content = (
-        <ErrorBoundary errorComponent={ErrorComponent}>
-            <Component>{jsx}</Component>
-        </ErrorBoundary>
+        <Component>{jsx}</Component>
     );
     return AntdConfigProvider
         ? <AntdConfigProvider getPopupContainer={getPopupContainer}>{content}</AntdConfigProvider>
         : content;
 };
 
-const LiveCodeInner = ({
+const LiveCodeContent = ({
                            code = '',
                            scope = [],
                            title,
@@ -83,6 +87,16 @@ const LiveCodeInner = ({
     const runnerRef = useRef(null);
     const [containerMount, setContainerMount] = useState(null);
     const {stableHeight, stableRef, reportHeight, reset: resetStableHeight} = useStableHeight();
+    const [runtimeError, setRuntimeError] = useState(null);
+    const markerRef = useRef(null);
+    if (!markerRef.current) {
+        markerRef.current = createPreviewMarker('example-driver');
+    }
+    const marker = markerRef.current;
+    const handleRuntimeError = useCallback((error) => {
+        setRuntimeError(normalizeError(error));
+    }, []);
+    usePreviewErrorTrap(marker, handleRuntimeError);
 
     const handleContainerRef = useCallback((node) => {
         if (containerRef.current === node) {
@@ -137,6 +151,10 @@ const LiveCodeInner = ({
     const shouldRender = typeof mounted === 'boolean' ? mounted : (useViewport ? inViewShouldRender : true);
     const {compiledCode, error} = useLazyCompile(_code, shouldRender);
 
+    useEffect(() => {
+        setRuntimeError(null);
+    }, [_code, compiledCode]);
+
     const safeScope = useMemo(() => Array.isArray(scope) ? scope : [], [scope]);
     const currentScope = useMemo(() => mergePreviewScope(safeScope), [safeScope]);
     const antdScope = useMemo(() => currentScope.find(item => item.name === 'antd'), [currentScope]);
@@ -169,33 +187,41 @@ const LiveCodeInner = ({
             runPreviewCode({
                 compiledCode,
                 scope: currentScope,
-                onRender: jsx => setPreviewJsx(jsx)
+                onRender: jsx => setPreviewJsx(jsx),
+                onRuntimeError: handleRuntimeError,
+                sourceURL: marker
             });
         } catch (e) {
             setPreviewJsx(null);
+            handleRuntimeError(e);
         }
-    }, [compiledCode, currentScope, shouldRender]);
+    }, [compiledCode, currentScope, shouldRender, handleRuntimeError, marker]);
 
     const renderJsx = useMemo(() => {
-        if (!previewJsx) {
+        if (!previewJsx && !runtimeError) {
             return null;
         }
         return (
-            <ExampleDriverResponsiveProvider
-                runnerRef={runnerRef}
-                hasDeviceFrame={hasDeviceFrame}
-                containerWidth={responsiveContainerWidth}
-                containerHeight={responsiveContainerHeight}
-            >
-                <PreviewRenderBridge
-                    jsx={previewJsx}
-                    contextComponent={contextComponent}
-                    AntdConfigProvider={AntdConfigProvider}
-                />
-            </ExampleDriverResponsiveProvider>
+            <ErrorBoundary resetKey={runtimeError || previewJsx} errorComponent={ErrorComponent}>
+                {runtimeError ? <ErrorComponent error={runtimeError}/> : (
+                    <ExampleDriverResponsiveProvider
+                        runnerRef={runnerRef}
+                        hasDeviceFrame={hasDeviceFrame}
+                        containerWidth={responsiveContainerWidth}
+                        containerHeight={responsiveContainerHeight}
+                    >
+                        <PreviewRenderBridge
+                            jsx={previewJsx}
+                            contextComponent={contextComponent}
+                            AntdConfigProvider={AntdConfigProvider}
+                        />
+                    </ExampleDriverResponsiveProvider>
+                )}
+            </ErrorBoundary>
         );
     }, [
         previewJsx,
+        runtimeError,
         hasDeviceFrame,
         responsiveContainerWidth,
         responsiveContainerHeight,
@@ -324,6 +350,30 @@ const LiveCodeInner = ({
     </>;
 };
 
-const LiveCode = withLocale(LiveCodeInner);
+const LiveCodeInner = withLocale(LiveCodeContent);
+
+const LiveCodeHost = ({propBag}) => {
+    let safeProps = {};
+    try {
+        safeProps = Object.assign({}, propBag);
+    } catch (e) {
+        safeProps = {code: ''};
+    }
+    return <LiveCodeInner {...safeProps}/>;
+};
+
+const LiveCode = (propBag) => {
+    let resetKey = '';
+    try {
+        resetKey = propBag && typeof propBag.code === 'string' ? propBag.code : '';
+    } catch (e) {
+        resetKey = '';
+    }
+    return (
+        <ErrorBoundary resetKey={resetKey} errorComponent={ErrorComponent}>
+            <LiveCodeHost propBag={propBag}/>
+        </ErrorBoundary>
+    );
+};
 
 export default LiveCode;

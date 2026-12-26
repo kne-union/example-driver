@@ -44,35 +44,51 @@ export const createExampleDriverResponsiveProps = ({runnerRef, hasDeviceFrame = 
         containerWidth: useContainerMode ? containerWidth : undefined,
         containerHeight: useContainerMode ? containerHeight : undefined,
         getBoundaryElement: () => {
-            return resolveBoundary(runnerRef, hasDeviceFrame) || document.body;
+            try {
+                return resolveBoundary(runnerRef, hasDeviceFrame) || document.body;
+            } catch (e) {
+                return typeof document !== 'undefined' ? document.body : null;
+            }
         },
         getScrollElement: () => {
-            const anchor = runnerRef && runnerRef.current;
-            return findResponsiveScroll(anchor) || getDefaultScrollElement();
+            try {
+                const anchor = runnerRef && runnerRef.current;
+                return findResponsiveScroll(anchor) || getDefaultScrollElement();
+            } catch (e) {
+                return typeof document !== 'undefined' ? document.documentElement : null;
+            }
         }
     };
 };
 
 const useRunnerViewportCssVars = (runnerRef, hasDeviceFrame, containerWidth, containerHeight) => {
     useLayoutEffect(() => {
-        const runner = runnerRef && runnerRef.current;
-        if (!runner) {
+        try {
+            const runner = runnerRef && runnerRef.current;
+            if (!runner) {
+                return undefined;
+            }
+
+            const target = resolveViewportTarget(runner, hasDeviceFrame);
+
+            // 仅设备框（手机）模式写入内联 px；桌面 80vw 交给 style.scss 里的 CSS 变量覆盖，
+            // 避免内联样式盖过 CSS，也省去 resize 监听。
+            if (hasDeviceFrame && typeof containerWidth === 'number' && typeof containerHeight === 'number') {
+                applyViewportCssVars(target, {width: containerWidth, height: containerHeight});
+            } else {
+                resetViewportCssVars(target);
+            }
+
+            return () => {
+                try {
+                    resetViewportCssVars(target);
+                } catch (e) {
+                    // ignore cleanup errors
+                }
+            };
+        } catch (e) {
             return undefined;
         }
-
-        const target = resolveViewportTarget(runner, hasDeviceFrame);
-
-        // 仅设备框（手机）模式写入内联 px；桌面 80vw 交给 style.scss 里的 CSS 变量覆盖，
-        // 避免内联样式盖过 CSS，也省去 resize 监听。
-        if (hasDeviceFrame && typeof containerWidth === 'number' && typeof containerHeight === 'number') {
-            applyViewportCssVars(target, {width: containerWidth, height: containerHeight});
-        } else {
-            resetViewportCssVars(target);
-        }
-
-        return () => {
-            resetViewportCssVars(target);
-        };
     }, [runnerRef, hasDeviceFrame, containerWidth, containerHeight]);
 };
 

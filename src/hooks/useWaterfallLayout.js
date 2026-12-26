@@ -27,7 +27,12 @@ const useWaterfallLayout = (items) => {
         let changed = false;
         elementMapRef.current.forEach((el, index) => {
             if (!el) return;
-            const h = el.getBoundingClientRect().height;
+            let h = 0;
+            try {
+                h = el.getBoundingClientRect().height;
+            } catch (e) {
+                return;
+            }
             const prev = heightsRef.current[index] || 0;
             if (h > 0 && Math.abs(h - prev) >= HEIGHT_DELTA_THRESHOLD) {
                 heightsRef.current[index] = h;
@@ -45,7 +50,11 @@ const useWaterfallLayout = (items) => {
         }
         rafRef.current = requestAnimationFrame(() => {
             rafRef.current = null;
-            measureAll();
+            try {
+                measureAll();
+            } catch (e) {
+                // ignore measurement errors to keep host page safe
+            }
         });
     }, [measureAll]);
 
@@ -54,7 +63,11 @@ const useWaterfallLayout = (items) => {
         if (typeof window === 'undefined' || typeof window.ResizeObserver !== 'function') return;
 
         const ro = new window.ResizeObserver(() => {
-            scheduleMeasure();
+            try {
+                scheduleMeasure();
+            } catch (e) {
+                // ignore
+            }
         });
         elementMapRef.current.forEach((el) => {
             if (el) ro.observe(el);
@@ -84,7 +97,12 @@ const useWaterfallLayout = (items) => {
 
         if (el) {
             requestAnimationFrame(() => {
-                const h = el.getBoundingClientRect().height;
+                let h = 0;
+                try {
+                    h = el.getBoundingClientRect().height;
+                } catch (e) {
+                    return;
+                }
                 const prevHeight = heightsRef.current[index] || 0;
                 if (h > 0 && Math.abs(h - prevHeight) >= HEIGHT_DELTA_THRESHOLD) {
                     heightsRef.current[index] = h;
