@@ -5,9 +5,18 @@ import ErrorComponent from './ErrorComponent';
 import CodeEditor from '@monaco-editor/react';
 
 const generateImportCode = (scope) => {
-    return scope.map(({name, packageName, importStatement}) =>
-        importStatement ? importStatement : (name ? `import * as ${name} from '${packageName}';` : `import '${packageName}';`)
-    ).join('\n');
+    try {
+        return (Array.isArray(scope) ? scope : []).filter(Boolean).map((item) => {
+            try {
+                const {name, packageName, importStatement} = item || {};
+                return importStatement ? importStatement : (name ? `import * as ${name} from '${packageName}';` : `import '${packageName}';`);
+            } catch (e) {
+                return '';
+            }
+        }).filter(Boolean).join('\n');
+    } catch (e) {
+        return '';
+    }
 };
 
 const CodePanelInner = ({code, scope, error, editable, onChange}) => {
@@ -18,7 +27,7 @@ const CodePanelInner = ({code, scope, error, editable, onChange}) => {
         </div>
         <CodeEditor height="800px" defaultLanguage="javascript" defaultValue={code} onChange={onChange}
                     loading={formatMessage({id: 'CodePanel.loading'})} options={{readOnly: !editable}}/>
-        {error && <ErrorComponent error={error.message}/>}
+        {error && <ErrorComponent error={error}/>}
     </div>);
 };
 

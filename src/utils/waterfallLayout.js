@@ -1,10 +1,10 @@
-export const getItemKey = (item, index) => (item.title || 'example') + '_' + index;
+export const getItemKey = (item, index) => ((item && item.title) || 'example') + '_' + index;
 
 export const partitionList = (list) => {
     const fullItems = [];
     const normalItems = [];
-    (list || []).forEach((item) => {
-        if (item.isFull === true) {
+    (Array.isArray(list) ? list : []).forEach((item) => {
+        if (item && item.isFull === true) {
             fullItems.push(item);
         } else {
             normalItems.push(item);
